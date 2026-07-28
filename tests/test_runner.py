@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from telegram_mcp import runner
@@ -127,3 +129,77 @@ async def test_serve_http_configures_allowed_hosts(monkeypatch):
     assert security.enable_dns_rebinding_protection is True
     assert security.allowed_hosts == ["mcp.example.com", "localhost:8765"]
     assert security.allowed_origins == ["https://mcp.example.com"]
+
+
+@pytest.mark.asyncio
+async def test_http_transport_serves_before_telegram_connects(monkeypatch):
+    """The HTTP server must not wait on Telegram.
+
+    Regression test for a deploy deadlock: /health is what the Kubernetes
+    readiness probe hits, and the rollout gates on it. When startup blocked on
+    reaching Telegram, the pod never became ready, so Pulumi never created the
+    CiliumNetworkPolicy granting Telegram egress — which was the very thing the
+    connection was waiting for.
+    """
+    monkeypatch.setenv("MCP_TRANSPORT", "http")
+    monkeypatch.setattr(runner, "clients", {})
+
+    connect_started = asyncio.Event()
+    served = asyncio.Event()
+
+    async def _never_connects(labels):
+        connect_started.set()
+        await asyncio.Event().wait()  # hangs forever, like an unreachable Telegram
+
+    async def _fake_serve(transport):
+        served.set()
+
+    monkeypatch.setattr(runner, "_connect_and_warm", _never_connects)
+    monkeypatch.setattr(runner, "_serve", _fake_serve)
+
+    await asyncio.wait_for(runner._main(), timeout=5)
+
+    assert served.is_set(), "HTTP server must start even when Telegram is unreachable"
+
+
+@pytest.mark.asyncio
+async def test_stdio_transport_still_connects_before_serving(monkeypatch):
+    """stdio keeps upstream's fail-fast ordering — no probe sits in front of it."""
+    monkeypatch.setenv("MCP_TRANSPORT", "stdio")
+    monkeypatch.setattr(runner, "clients", {})
+
+    order = []
+
+    async def _connect(labels):
+        order.append("connect")
+
+    async def _fake_serve(transport):
+        order.append("serve")
+
+    monkeypatch.setattr(runner, "_connect_and_warm", _connect)
+    monkeypatch.setattr(runner, "_serve", _fake_serve)
+
+    await asyncio.wait_for(runner._main(), timeout=5)
+
+    assert order == ["connect", "serve"]
+
+
+@pytest.mark.asyncio
+async def test_connect_with_retry_survives_a_failing_attempt(monkeypatch):
+    """A failed connect must retry, not exit — the netpol usually lands moments later."""
+    attempts = []
+
+    async def _flaky(labels):
+        attempts.append(labels)
+        if len(attempts) < 3:
+            raise OSError("network is unreachable")
+
+    monkeypatch.setattr(runner, "_connect_and_warm", _flaky)
+    # Capture the real sleep first: runner.asyncio IS the asyncio module, so
+    # a lambda referring to asyncio.sleep would call the patched version.
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(runner.asyncio, "sleep", lambda _d: real_sleep(0))
+
+    await asyncio.wait_for(runner._connect_with_retry("default"), timeout=5)
+
+    assert len(attempts) == 3
