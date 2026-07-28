@@ -12,7 +12,6 @@ from starlette.testclient import TestClient
 
 from telegram_mcp.runtime import mcp
 
-
 # Built once: FastMCP's StreamableHTTPSessionManager refuses to start twice per
 # instance, so a per-test app would fail on the second lifespan. The client is
 # used outside a `with` block on purpose — that skips the lifespan entirely,
@@ -66,8 +65,7 @@ def test_mcp_unauthorized_challenges_with_resource_metadata(monkeypatch):
 
     assert response.status_code == 401
     assert response.headers["WWW-Authenticate"] == (
-        'Bearer resource_metadata="https://tg.example.com'
-        '/.well-known/oauth-protected-resource"'
+        'Bearer resource_metadata="https://tg.example.com' '/.well-known/oauth-protected-resource"'
     )
 
 
@@ -83,6 +81,5 @@ def test_bearer_challenge_does_not_double_slash(monkeypatch):
     monkeypatch.setenv("TELEGRAM_MCP_RESOURCE_URL", "https://tg.example.com/")
 
     assert http_routes.bearer_challenge() == (
-        'Bearer resource_metadata="https://tg.example.com'
-        '/.well-known/oauth-protected-resource"'
+        'Bearer resource_metadata="https://tg.example.com' '/.well-known/oauth-protected-resource"'
     )

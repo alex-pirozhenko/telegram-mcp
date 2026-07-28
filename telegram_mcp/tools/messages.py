@@ -2,6 +2,8 @@
 
 from telegram_mcp.runtime import *
 
+from telegram_mcp.message_annotations import annotate_transcripts
+
 
 def get_media_label(msg) -> str:
     """Short label of attached media for a message, or "" if none.
@@ -823,7 +825,14 @@ async def list_messages(
             engagement = get_engagement_dict(msg)
             if engagement:
                 record["engagement"] = engagement
+            # A voice note carries no text, so without a media label it is
+            # indistinguishable from an empty message in this listing.
+            media_label = get_media_label(msg)
+            if media_label:
+                record["media"] = media_label
             records.append(record)
+
+        annotate_transcripts(chat_id, records)
 
         return format_tool_result(records)
     except Exception as e:
