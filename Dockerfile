@@ -1,7 +1,8 @@
-# Use an official Python runtime as a parent image (Alpine-based for minimal vulnerabilities)
+# Alpine keeps the image small: with the Gemini transcription engine there are
+# no native wheels to build (Telethon and the MCP SDK are pure Python), so none
+# of the usual musl pain applies.
 FROM python:3.13-alpine
 
-# Set the working directory in the container
 WORKDIR /app
 
 # Prevent Python from writing pyc files to disc
@@ -9,40 +10,41 @@ ENV PYTHONDONTWRITEBYTECODE=1
 # Ensure Python output is sent straight to terminal (useful for logs)
 ENV PYTHONUNBUFFERED=1
 
-# Install system dependencies if needed (e.g., for certain Python packages)
-# RUN apt-get update && apt-get install -y --no-install-recommends some-package && rm -rf /var/lib/apt/lists/*
-
-# Copy dependency definition files
-# If using Poetry:
-# COPY pyproject.toml poetry.lock* ./
-# RUN pip install --no-cache-dir poetry
-# RUN poetry config virtualenvs.create false && poetry install --no-dev --no-interaction --no-ansi
-# If using pip with requirements.txt:
 COPY requirements.txt ./
-RUN pip install --no-cache-dir --upgrade pip
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir -r requirements.txt
 
-# Copy the rest of the application code
 COPY main.py sanitize.py ./
 COPY telegram_mcp ./telegram_mcp
-# COPY session_string_generator.py . # Optional: if needed within the container, otherwise can be run outside
 
-# Create a non-root user and switch to it
-RUN adduser --disabled-password --gecos "" appuser && chown -R appuser:appuser /app
+# uid/gid 1000 explicitly, not an auto-assigned id: the Kubernetes deployment
+# pins runAsUser: 1000 with a matching fsGroup so this user can write the /data
+# PVC. Busybox adduser syntax (-D no password, -H no home dir, -u uid) — the
+# Debian-style long flags used before are not available on Alpine.
+RUN addgroup -g 1000 appuser \
+    && adduser -D -H -u 1000 -G appuser appuser \
+    && mkdir -p /data \
+    && chown -R appuser:appuser /app /data
 USER appuser
 
-# Define environment variables needed by the application
-# These should be provided at runtime, not hardcoded (especially secrets)
+# Telegram credentials and the session string are injected at runtime from a
+# Kubernetes Secret — never baked in.
 ENV TELEGRAM_API_ID=""
 ENV TELEGRAM_API_HASH=""
-# Specify one of the following at runtime:
-# Default session filename
-ENV TELEGRAM_SESSION_NAME="telegram_mcp_session"
-# Or provide the session string directly
 ENV TELEGRAM_SESSION_STRING=""
 
-# Expose any ports if the application were a web server (not needed for stdio MCP)
-# EXPOSE 8000
+# Persistent SQLite transcript cache. Backed by the PVC in the cluster; falls
+# back to the working directory if this path is unwritable (see transcript_cache).
+ENV TELEGRAM_MCP_DATA_DIR=/data
 
-# Define the command to run the application
+# Serve streamable HTTP on all interfaces so the Kubernetes Service and the
+# liveness/readiness probes can reach it. Upstream defaults to 127.0.0.1:8765,
+# which is right for a local one-process-per-client setup but unreachable from
+# outside the pod's network namespace.
+ENV MCP_TRANSPORT=http
+ENV MCP_HOST=0.0.0.0
+ENV MCP_PORT=8000
+
+EXPOSE 8000
+
 CMD ["python", "main.py"]

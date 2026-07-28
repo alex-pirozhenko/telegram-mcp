@@ -1,7 +1,17 @@
-dotenv>=0.9.9
-httpx>=0.28.1
-mcp[cli]>=1.8.0
-python-dotenv>=1.1.0
-python-json-logger>=3.3.0
-qrcode>=8.2
-telethon>=1.44.0
+# Pinned, not floating. The Dockerfile installs from this file rather than from
+# uv.lock, so the `>=` bounds here meant every rebuild resolved fresh versions.
+#
+# That is not theoretical: mcp 2.0.0 renamed `mcp.server.fastmcp` to
+# `mcp.server.mcpserver` (FastMCP -> MCPServer) and shipped no compatibility
+# shim, so `mcp[cli]>=1.8.0` now resolves to a release that fails at import with
+# ModuleNotFoundError. CI only runs `docker build` and never starts the image,
+# so the break does not surface until the container crash-loops in the cluster.
+#
+# Versions below match uv.lock. Keep the two in sync when bumping.
+dotenv==0.9.9
+httpx==0.28.1
+mcp[cli]==1.22.0
+python-dotenv==1.1.0
+python-json-logger==4.0.0
+qrcode==8.2
+telethon==1.44.0

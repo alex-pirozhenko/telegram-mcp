@@ -12,6 +12,7 @@ from telethon.errors import AuthKeyDuplicatedError
 from telegram_mcp import runtime as _runtime
 from telegram_mcp.runtime import *
 import telegram_mcp.tools  # noqa: F401 - registers MCP tools via decorators
+import telegram_mcp.http_routes  # noqa: F401 - registers /health and OAuth routes
 
 
 async def _connect_authorized_client(label, client) -> None:
