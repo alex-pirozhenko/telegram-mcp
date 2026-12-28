@@ -98,6 +98,8 @@ class _FakeAsyncClient:
 
 def test_transcribe_sends_inline_base64_audio_and_the_api_key(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.delenv("GEMINI_BASE_URL", raising=False)
+    monkeypatch.delenv("GOOGLE_GEMINI_BASE_URL", raising=False)
     monkeypatch.setenv("GEMINI_TRANSCRIPTION_MODEL", "gemini-test")
     monkeypatch.setattr(gemini_transcription.httpx, "AsyncClient", _FakeAsyncClient)
 
@@ -117,6 +119,30 @@ def test_transcribe_sends_inline_base64_audio_and_the_api_key(monkeypatch):
     # be another hallucination surface.
     assert result["language"] is None
     assert result["duration_s"] is None
+
+
+def test_transcribe_honors_gemini_base_url_env(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "lane-token")
+    monkeypatch.setenv("GEMINI_TRANSCRIPTION_MODEL", "gemini-test")
+    monkeypatch.setenv(
+        "GEMINI_BASE_URL", "http://jarvis-gemini-proxy.jarvis.svc.cluster.local:8093/"
+    )
+    monkeypatch.delenv("GOOGLE_GEMINI_BASE_URL", raising=False)
+    monkeypatch.setattr(gemini_transcription.httpx, "AsyncClient", _FakeAsyncClient)
+
+    asyncio.run(gemini_transcription.transcribe(b"oggdata", "audio/ogg"))
+    assert _FakeAsyncClient.last_request["url"] == (
+        "http://jarvis-gemini-proxy.jarvis.svc.cluster.local:8093/v1beta/models/"
+        "gemini-test:generateContent"
+    )
+
+    monkeypatch.delenv("GEMINI_BASE_URL")
+    monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", "http://127.0.0.1:8093/v1beta")
+    asyncio.run(gemini_transcription.transcribe(b"oggdata", "audio/ogg"))
+    assert (
+        _FakeAsyncClient.last_request["url"]
+        == "http://127.0.0.1:8093/v1beta/models/gemini-test:generateContent"
+    )
 
 
 def test_transcribe_without_an_api_key_explains_what_is_missing(monkeypatch):

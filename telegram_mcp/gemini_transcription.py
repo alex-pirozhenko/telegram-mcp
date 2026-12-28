@@ -46,6 +46,21 @@ def _model() -> str:
     return os.environ.get("GEMINI_TRANSCRIPTION_MODEL", DEFAULT_MODEL)
 
 
+def _api_url() -> str:
+    """Resolve the Gemini models base URL, honoring GEMINI_BASE_URL / GOOGLE_GEMINI_BASE_URL."""
+    raw = (
+        os.environ.get("GEMINI_BASE_URL") or os.environ.get("GOOGLE_GEMINI_BASE_URL") or ""
+    ).strip()
+    if not raw:
+        return GEMINI_API_URL
+    base = raw.rstrip("/")
+    if base.endswith("/models"):
+        return base
+    if base.endswith(("/v1beta", "/v1alpha", "/v1")):
+        return f"{base}/models"
+    return f"{base}/v1beta/models"
+
+
 def _api_key() -> str:
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
@@ -90,7 +105,7 @@ async def transcribe(audio: bytes, mime_type: Optional[str] = None) -> Dict[str,
     surface. Duration is filled in by the caller from Telegram's own metadata.
     """
     model = _model()
-    url = f"{GEMINI_API_URL}/{model}:generateContent"
+    url = f"{_api_url()}/{model}:generateContent"
     body = {
         "contents": [
             {
